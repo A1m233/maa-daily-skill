@@ -30,6 +30,7 @@ class SkillContractTests(unittest.TestCase):
             "scripts/medicine_policy.py",
             "scripts/medicine_sanity.py",
             "scripts/stage_runtime.py",
+            "scripts/stage_title.py",
             "scripts/daily_run.py",
             "scripts/account_plan.py",
             "assets/accounts.example.toml",

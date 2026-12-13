@@ -10,6 +10,7 @@ import shutil
 from resource_templates import MANIFEST, manifest, read
 
 VERIFY = "MaaDailyCheck@VerifyStage"
+TITLE_ROI = (845, 72, 220, 50)
 STOP_NODES = {"FightBegin", "StartButton1", "StartButton2", "MedicineConfirm",
               "ExpiringMedicineConfirm", "StoneConfirm"}
 
@@ -66,7 +67,7 @@ def probe_resource(stage: str, ocr_overrides: dict | None = None) -> dict:
     # 继承当前官方准备页的 OCR 归一化，兼容连读的 OPERATION 前缀与标点。
     return {VERIFY: {"baseTask": "ClickedCorrectStage", **(ocr_overrides or {}),
                     "algorithm": "OcrDetect", "text": [normalize_stage(stage)], "fullMatch": True,
-                    "isAscii": True, "roi": [845, 72, 220, 50], "action": "DoNothing",
+                    "isAscii": True, "roi": list(TITLE_ROI), "action": "DoNothing",
                     "next": ["MaaDailyCheck@StagePage"], "maxTimes": 1}}
 
 

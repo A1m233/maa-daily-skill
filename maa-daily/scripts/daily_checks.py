@@ -90,6 +90,7 @@ def inspect_report(report: dict, *, probe_origin: str | None = None) -> dict:
     result["diagnostics"] = diagnostics
     seen = set()
     completed = 0
+    previous = None
     for line in data.decode("utf-8", errors="replace").splitlines():
         marker = "Assistant::append_callback | "
         if marker in line:
@@ -107,11 +108,17 @@ def inspect_report(report: dict, *, probe_origin: str | None = None) -> dict:
                              all(isinstance(item, str) and item.startswith(PREFIX) for item in first))):
                     task = PREFIX + task
                 seen.add(task)
+                previous = task
+            if event.startswith("TaskChain"):
+                previous = None
             if event == "TaskChainCompleted" and value.get("taskchain") == "Custom":
                 completed += 1
         match = re.search(r"OcrDetect (MaaDailyCheck@\w+) (.*)$", line)
         if match:
-            result["ocr"].append({"node": match[1], "result": match[2]})
+            row = {"node": match[1], "result": match[2]}
+            if line[:match.start()].endswith("PipelineAnalyzer::analyze | "):
+                row["after"] = previous
+            result["ocr"].append(row)
     if completed != 1:
         result["reason"] = "probe_not_completed"
         return result

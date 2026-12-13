@@ -16,6 +16,7 @@ import uuid
 from daily_checks import inspect_report, plan, resolve_cost
 from medicine_policy import load_policy, validate_policy, recovery_task, inspect_recovery
 from stage_runtime import VERIFY, normalize_stage, probe_task, isolated_config, STOP_NODES
+import stage_title
 from run_with_evidence import run_dry, VERBOSE_ENV, output_detail
 from log_evidence import read_evidence
 from battle_outcome import inspect_outcome, require_success
@@ -175,7 +176,7 @@ def navigation_tasks(stage: str, start_at: str = "auto") -> list[dict]:
              "medicine": 0, "medicine_expire_days": 0, "stone": 0}}]
 
 
-def read_navigation(report: dict, stage: str) -> str:
+def _navigation_events(report: dict, stage: str) -> list[tuple[str, dict]]:
     normalize_stage(stage)
     events = callbacks(report, allow_navigation_recovery=True)
     chains = [(k, v.get("taskchain"), v.get("taskid")) for k, v in events if k.startswith("TaskChain")]
@@ -201,6 +202,11 @@ def read_navigation(report: dict, stage: str) -> str:
             stopped = True
     if not stopped or not navigated:
         raise ValueError("navigation_stop_or_stage_unverified")
+    return events
+
+
+def read_navigation(report: dict, stage: str) -> str:
+    _navigation_events(report, stage)
     return "prepared"  # 下一进程独立 OCR 验证目标；不是最终开战许可。
 
 
@@ -225,7 +231,8 @@ def valid_ocr(match: dict, text: str, minimum: float | None, roi: tuple) -> bool
     return w > 0 and h > 0 and left <= x and top <= y and x+w <= left+width and y+h <= top+height
 
 
-def read_probe(report: dict, stage: str, *, medicine_entry: str | None = None) -> int:
+def read_probe(report: dict, stage: str, *, medicine_entry: str | None = None,
+               title: stage_title.TitleContext | None = None) -> int:
     events = callbacks(report)
     if medicine_entry is not None:
         # 调用方已核验封闭的药物扫描前缀；这里仍独立核验全部准备页读数。
@@ -242,21 +249,32 @@ def read_probe(report: dict, stage: str, *, medicine_entry: str | None = None) -
             or chains[1][:2] != ("TaskChainCompleted", "Custom") or chains[0][2] != chains[1][2]):
         raise ValueError("ambiguous_probe_chain")
     completed = []
+    guarded = title is not None
+    if guarded and (entry != VERIFY or title.stage != stage or any(v.get("uuid") != title.device
+            for k, v in events if k.startswith(("TaskChain", "SubTask")))):
+        raise ValueError("stage_title_navigation_mismatch")
     for kind, value in events:
         if kind not in {"SubTaskStart", "SubTaskCompleted"}:
             continue
         detail = value.get("details", {})
+        name = detail.get("task", "").removeprefix(PREFIX)
+        algorithm = "JustReturn" if guarded and name == "VerifyStage" else "OcrDetect"
         if (value.get("first") != [medicine_entry or entry] or value.get("taskid") != chains[0][2]
                 or value.get("taskchain") != "Custom" or detail.get("action") != "DoNothing"
-                or detail.get("algorithm") != "OcrDetect"):
+                or detail.get("algorithm") != algorithm):
             raise ValueError("unexpected_probe_action_or_origin")
         if kind == "SubTaskCompleted":
-            completed.append((detail.get("task", "").removeprefix(PREFIX), detail.get("result", {})))
-    if [name for name, _ in completed] != [entry.removeprefix(PREFIX), "StagePage", "Sanity", "SanityConfirm"]:
+            completed.append((name, detail.get("result", {})))
+    names = [name for name, _ in completed]
+    if guarded:
+        if names not in stage_title.probe_paths(title):
+            raise ValueError("incomplete_or_ambiguous_probe")
+    elif names != [entry.removeprefix(PREFIX), *stage_title.TAIL]:
         raise ValueError("incomplete_or_ambiguous_probe")
-    stage_match, page_match, first, second = [match for _, match in completed]
+    stage_match, page_match, first, second = [match for _, match in completed[-4:]]
+    recheck = guarded and names[-4] == stage_title.CODE
     # Trust native text matching; independently check business identity and ROI.
-    if (not valid_ocr(stage_match, stage, None, (845, 72, 220, 50))
+    if (not valid_ocr(stage_match, stage, None, stage_title.CODE_ROI if recheck else stage_title.TITLE_ROI)
             or not valid_ocr(page_match, "开始行动", None, (1010, 625, 260, 61))):
         raise ValueError("stage_or_page_unverified")
     for match in (first, second):
@@ -264,10 +282,19 @@ def read_probe(report: dict, stage: str, *, medicine_entry: str | None = None) -
                 or not valid_ocr(match, match["text"], None, (1120, 20, 160, 40))):
             raise ValueError("sanity_unverified")
     pairs = [tuple(map(int, re.findall(r"\d+", match["text"]))) for match in (first, second)]
-    reading = inspect_report(report, probe_origin=medicine_entry).get("sanity")
+    inspection = inspect_report(report, probe_origin=medicine_entry)
+    if recheck:
+        wide = completed[-5][1]
+        if not isinstance(wide, dict) or not valid_ocr(wide, wide.get("text"), None, stage_title.TITLE_ROI):
+            raise ValueError("stage_title_invalid_callback")
+        items = stage_title.wide_items(inspection["ocr"], wide)
+        stage_title.validate_wide(title, items, stage_match["rect"])
+    reading = inspection.get("sanity")
     if (reading is None or pairs[0] != pairs[1]
             or pairs[0] != (reading["current"], reading["maximum"])):
         raise ValueError("stage_or_sanity_unverified")
+    if recheck:
+        title.rechecks += 1
     return reading["current"]
 
 
@@ -449,6 +476,8 @@ def run_daily(observe, fight, recover, check, save, *, policy, cost, maximum, ma
 
 
 class Runtime:
+    title: stage_title.TitleContext | None = None
+
     def __init__(self, maa: str, profile: str, output: Path | None, *, artifacts=None):
         from artifacts import ArtifactRun
         self.maa, self.profile = maa, profile
@@ -467,6 +496,7 @@ class Runtime:
         self.reports = []
 
     def configure_stage(self, stage: str) -> None:
+        self.title = None
         stage = normalize_stage(stage)
         if not re.fullmatch(r"[\w.-]+", self.profile) or self.profile in {".", ".."}:
             raise ValueError("profile_must_be_a_local_name")
@@ -527,13 +557,19 @@ class Runtime:
 
 
 def navigate(runtime, stage: str, start_at: str = "auto") -> None:
+    runtime.title = None
     nav = navigation_tasks(stage, start_at)
     if not nav:
         return
     report = runtime.run(nav, "navigation", navigation=True)
     # 原生 Fight 初始化也会产出内部告警；完整保留于 Runtime 报告。
     # 依赖选关完成、Stop 与无资源动作证据，不按 ERR 数量或节点白名单判失败。
-    read_navigation(report, stage)
+    events = _navigation_events(report, stage)
+    device = stage_title.navigation_device(events, stage)
+    if device:
+        runtime.title = stage_title.title_context(runtime.stage_config, stage, device)
+        if runtime.title:
+            stage_title.enable_recheck(runtime.stage_config)
 
 
 def main(argv=None) -> int:
@@ -583,7 +619,7 @@ def _main(args) -> int:
         phase = "probe" if args.mode == "probe" else "execution"
         def observe():
             report = runtime.run([probe_task(args.stage)], "probe")
-            return read_probe(report, args.stage)
+            return read_probe(report, args.stage, title=runtime.title)
         def fight(parameters):
             report = runtime.run([{"type": "Fight", "params": {"stage": args.stage, **parameters}}], "fight")
             check_fight(report, args.stage, parameters["times"])
@@ -601,7 +637,8 @@ def _main(args) -> int:
                                lambda: scan(runtime, args.stage, policy["medicine_expire_days"], cost=cost),
                                lambda r: write_json(runtime.output / "result.json", r), policy=policy,
                                cost=cost, maximum=args.maximum, max_phases=args.max_phases, max_runs=args.max_runs)
-        result.update(stage=args.stage, cost=cost, probe_policy="cn-native-match-joint-v3",
+        result.update(stage=args.stage, cost=cost, probe_policy="cn-native-match-joint-v4",
+                      stage_title_rechecks=runtime.title.rechecks if runtime.title else 0,
                       navigation_policy="native-isolated-stop-v1" if args.start_at != "prepared" else "prepared-v1",
                       end_at=("prepared" if result["status"] in {"completed", "observed"}
                               else result.get("medicine_check", {}).get("end_at", "unknown")))

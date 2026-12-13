@@ -182,14 +182,16 @@ class DrainTests(unittest.TestCase):
 
     def test_default_cli_never_starts_battle_without_independent_probe(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(drain, "Runtime") as factory, patch.object(drain, "callbacks"), \
-                    patch.object(drain, "read_navigation", return_value="prepared"), \
+            with patch.object(drain, "Runtime") as factory, \
                     patch.object(drain, "read_probe", side_effect=ValueError("sanity_unverified")), \
                     patch("medicine_sanity.preflight"), contextlib.redirect_stdout(io.StringIO()):
                 runtime = factory.return_value
                 runtime.artifacts.finish.return_value = {"warnings": []}
                 runtime.output, runtime.reports = Path(directory), []
-                runtime.run.return_value = {"evidence": {}}
+                runtime.run.return_value = self.report(directory,
+                    event("TaskChainStart") + event("SubTaskCompleted", subtask="StageNavigationTask") +
+                    event("SubTaskStart", details={"task": "FightBegin", "action": "Stop"}) +
+                    event("TaskChainCompleted"))
                 self.assertEqual(drain.main(["run", "--stage", "1-7", "--profile", "test",
                                             "--output-dir", directory]), 2)
                 calls = runtime.run.call_args_list

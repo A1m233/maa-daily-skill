@@ -166,7 +166,7 @@ class MedicineTests(unittest.TestCase):
     def test_dry_run_failure_preserves_only_immediately_verified_prepared_page(self):
         from test_drain_sanity import probe_body
         with tempfile.TemporaryDirectory() as directory:
-            runtime = Mock(output=Path(directory))
+            runtime = Mock(output=Path(directory), title=None)
             pre = report(directory, probe_body().replace("205/205", "16/205"))
             boundary = pre["evidence"]
             attempt = {"child_exit_code": 1, "command": {"subcommand": "run", "dry_run": True},
@@ -351,6 +351,7 @@ class MedicineTests(unittest.TestCase):
                     patch.object(module, "inspect_recovery", return_value={"completed_runs": 0, "medicine_used": 3}), \
                     patch.object(module, "check_fight") as checked, contextlib.redirect_stdout(io.StringIO()):
                 runtime = factory.return_value
+                runtime.title = None
                 runtime.artifacts.finish.return_value = {"warnings": []}
                 runtime.output, runtime.reports = root, []
                 code = module.main(["run", "--policy", str(policy), "--stage", "AP-5", "--profile", "test",

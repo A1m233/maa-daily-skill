@@ -14,6 +14,7 @@ from daily_checks import stage_cost
 from drain_sanity import Runtime, callbacks, recorded_callbacks, navigate, read_probe, write_json
 from log_evidence import read_evidence
 from stage_runtime import normalize_stage, probe_task
+from stage_title import TitleContext, probe_paths
 from medicine_policy import load_policy
 from reward_check import OCR_ITEM
 from run_with_evidence import classify_cli_failure
@@ -92,7 +93,7 @@ def preflight(runtime) -> None:
             raise ValueError("medicine_resource_missing_or_changed: " + key)
 
 
-def read_session(report: dict, stage: str, days: int, entry: str) -> dict:
+def read_session(report: dict, stage: str, days: int, entry: str, *, title: TitleContext | None = None) -> dict:
     """从原始失败报告保留已验证前缀；绝不改写进程成功状态。"""
     result = {"status": "unknown", "reason": "medicine_scan_unverified", "reminder_required": True,
               "scan_status": "unknown", "cleanup_status": "unknown", "page_status": "unknown",
@@ -105,14 +106,14 @@ def read_session(report: dict, stage: str, days: int, entry: str) -> dict:
                 or chains[-1][0] not in {"TaskChainCompleted", "TaskChainError", "TaskChainStopped"}
                 or chains[-1][1:] != chains[0][1:]):
             raise ValueError("ambiguous_medicine_session")
-        suffix = ["VerifyStage", "StagePage", "Sanity", "SanityConfirm"]
+        suffixes = probe_paths(title)
         medicine = ["ScanDialog", "ScanExpiryA", "ScanExpiryB", "ScanClose"]
         if entry in {"ScanRecoveryOpen", "ScanRecoveryDialog"}:
             paths = [[entry] + branch + suffix for branch in (
-                medicine, ["ScanStoneDialog", "ScanStoneClose"])]
+                medicine, ["ScanStoneDialog", "ScanStoneClose"]) for suffix in suffixes]
         elif entry in {"ScanOpen", "ScanDialog"}:
             # 历史报告仍可只读复核；新执行使用可识别两种恢复页的入口。
-            paths = [(["ScanOpen"] if entry == "ScanOpen" else []) + medicine + suffix]
+            paths = [(["ScanOpen"] if entry == "ScanOpen" else []) + medicine + suffix for suffix in suffixes]
         else:
             raise ValueError("unsupported_medicine_session_entry")
         completed = []
@@ -169,7 +170,7 @@ def read_session(report: dict, stage: str, days: int, entry: str) -> dict:
         if report.get("child_exit_code") == report.get("wrapper_exit_code") == 0:
             result["execution_status"] = "completed"
             try:
-                read_probe(report, stage, medicine_entry=MP + entry)
+                read_probe(report, stage, medicine_entry=MP + entry, title=title)
                 result.update(page_status="prepared", end_at="prepared")
             except ValueError as error:
                 result["page_reason"] = str(error)
@@ -200,9 +201,10 @@ def _dry_run_preserved_page(precondition: dict, report: dict) -> bool:
 
 def scan(runtime, stage: str, days: int, *, dialog_open: bool = False, cost: int | None = None) -> dict:
     precondition = None
+    title = None if dialog_open else getattr(runtime, "title", None)
     if not dialog_open:
         precondition = runtime.run([probe_task(stage)], "medicine-precondition")
-        sanity = read_probe(precondition, stage)
+        sanity = read_probe(precondition, stage, title=title)
         threshold = stage_cost(stage) if cost is None else cost
         if type(threshold) is not int or threshold <= 0:
             raise ValueError("positive integer cost required")
@@ -222,9 +224,9 @@ def scan(runtime, stage: str, days: int, *, dialog_open: bool = False, cost: int
         report = getattr(error, "report", None)
         if report is None:
             raise
-        result = read_session(report, stage, days, entry)
+        result = read_session(report, stage, days, entry, title=title)
     else:
-        result = read_session(report, stage, days, entry)
+        result = read_session(report, stage, days, entry, title=title)
     write_json(runtime.output / "medicine-check.json", result)
     return result
 

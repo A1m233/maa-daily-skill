@@ -67,7 +67,7 @@ python <skill-root>/scripts/daily_run.py run --config <本机配置.toml> --maa 
 - completed_with_reminder：阶段执行完成，但有基建未知、药物库存未知或奖励区间不足等提醒。
 - incomplete：执行、必需前置或核验失败，剩余步骤列入 missing_steps。
 
-基建仍是动作级证据，通常会保留提醒；奖励扫描返回有效区间但关键档位未知时同样提醒，不能改为已领取。扫描执行失败则本轮 incomplete，不能重跑已进入游戏的扫描或切下一个账号。尚未进入 MaaCore 的特定更新失败，由共享 runner 按[执行前网络恢复](safety-and-results.md#执行前网络恢复)消耗同一顶层运行的一次额度处理，Agent 不额外重试。
+基建仍是动作级证据，通常会保留提醒。奖励扫描有未知项时，按[每日关键奖励收尾检查](safety-and-results.md#每日关键奖励收尾检查)在切号前看图补证。画面结论单独汇报，保留执行器状态和原始提醒。扫描执行失败则本轮 incomplete，不能重跑已进入游戏的扫描或切下一个账号。尚未进入 MaaCore 的特定更新失败，由共享 runner 按[执行前网络恢复](safety-and-results.md#执行前网络恢复)消耗同一顶层运行的一次额度处理，Agent 不额外重试。
 
 清体力后的库存未知不阻止 Award，但检测终态必须确认 `end_at=prepared`；关窗或返回页核验失败时，保留已完成战斗和药品扫描结果，停止后续步骤。
 

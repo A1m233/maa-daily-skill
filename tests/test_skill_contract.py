@@ -48,6 +48,7 @@ class SkillContractTests(unittest.TestCase):
             "assets/stage-costs.json",
             "references/create-task.md",
             "references/daily-checks.md",
+            "references/event-stages.md",
             "references/drain-integration.md",
             "assets/daily-checks/tasks.json",
             "assets/daily-checks/maa-daily-check-sanity.toml",

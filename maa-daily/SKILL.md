@@ -1,11 +1,15 @@
 ---
 name: maa-daily
-description: 指导 Agent 使用 MaaAssistantArknights 的 maa-cli 检查环境、发现模拟器与 ADB、创建或维护原生 task/profile、dry-run，并为单个账号或单设备上的固定多账号列表安全运行一次个性化明日方舟日常。Use when 用户提到 MAA、maa-cli、明日方舟日常、MuMu 连接、MAA 自定义任务、配置日常、执行一次日常、切号、多账号共用或分别配置日常、排查单次 MAA 运行；不负责定时、无人值守或多设备编排。
+description: 指导 Agent 用 MaaAssistantArknights 的 maa-cli 配置和执行明日方舟日常、活动开荒与选关，支持单账号或单设备上的固定多账号列表。适用于 MAA、maa-cli、MuMu 或 ADB 连接、原生 task/profile、自定义任务、dry-run、切号、多账号共用或分别配置日常、打活动关、抄作业（Copilot）、排查单次 MAA 运行和识别异常。不负责定时、无人值守或多设备编排。
 ---
 
 # MAA 个性化日常
 
 把 maa-cli 当作外部运行时，把本 Skill 当作指导。优先理解用户已有环境和配置，不机械重走完整流程，也不把示例版本、路径或步骤当成永久契约。
+
+用户想打活动、找作业或协调开荒与日常时，按需读[活动关参考](references/event-stages.md)。结合本次请求和已有偏好判断，临时开荒无需预设开关。单独打活动时沿用设备、账号和资源检查，只做约定范围内的事。
+
+**识别结果可疑时，主动看图。** 遇到 OCR 漏读、结果矛盾或流程卡住，若能在授权范围内获取并理解相关图像，先[核对实际画面](references/daily-checks.md#看图复核)，再决定如何处理或提醒用户。正常流程无需逐步截图。
 
 ## 真实运行的入口顺序
 
@@ -43,7 +47,7 @@ description: 指导 Agent 使用 MaaAssistantArknights 的 maa-cli 检查环境�
 - 首次创建或重新整理任务：先读 [references/create-task.md](references/create-task.md)，已有偏好优先，缺失业务选择采用其中的[默认值](references/create-task.md#首次创建的默认选择)并简短告知，不逐项问卷式确认；目标不唯一或实质执行缺口仍须处理。
 - 清体力日常的倍率计算、理智预检查与奖励检查组件：读 [references/daily-checks.md](references/daily-checks.md)，复用捆绑脚本/原生 task，不临时手搓；特殊材料目标仅参考算法。
 - 识别匹配与业务结果分开核验，见[识别责任边界](references/daily-checks.md#识别结果与业务推断的边界)。原生目标文字匹配不叠加统一 OCR 高分门槛；原始整页 OCR 不等于业务确认，不能由 Agent 临时改阈值放行。
-- 完整日常按[日常成本解析规则](references/daily-execution.md#单场理智成本)读取已绑定的 MAA 资源。新活动优先改本地选关 task；预检返回可靠成本即可沿用执行器。可用 `daily_checks.py stage-cost --config-dir <本机配置目录> --stage <关卡>` 离线核对。
+- 完整日常按[日常成本解析规则](references/daily-execution.md#单场理智成本)读取已绑定的 MAA 资源。已确定日常要刷的活动关时，按需调整本地选关 task，保留常驻安排。可用 `daily_checks.py stage-cost --config-dir <本机配置目录> --stage <关卡>` 离线核对。
 - 既有 task 接入动态清体力、替换固定批量与单倍补尾：读 [references/drain-integration.md](references/drain-integration.md)。候选脚本含只导航与循环，先按验证边界接入，不直接重跑旧 Fight。
 - 清体力接受标准关卡代码，起点与选关交给原生 MAA；脚本在隔离配置中阻断战斗入口，再独立核验准备页，不要求 Agent 看屏幕或先回首页。通用导航已有 AP-5、PR-D-2、1-7 的只导航实测；其余范围及未知关卡 `--cost` 来源见上述指南，不猜 `--start-at` 重试。
 - 战斗日志计数不能当作成功通关数；标准清体力复用[结算核验](references/drain-integration.md#战斗成功与失败结算)。失败、理智返还或成功证据不足时不累计该阶段、不重复下一批，也不能以升级回理智为由放行。
@@ -81,7 +85,7 @@ description: 指导 Agent 使用 MaaAssistantArknights 的 maa-cli 检查环境�
 
 每个账号结束业务执行后、切换下一个账号或关闭游戏前，必须按[每账号收尾清单](references/safety-and-results.md#每账号收尾清单)完成：理智目标核验 → 基建结果核验 → 最终领奖与关键奖励检查 → 未完成项提醒与账号结果记录。最后一个账号同样执行，再进行第 9 步的整体汇报闭环；不能等切号后再补当前账号的游戏侧检查。这项要求不依赖 task 是否由创建指南生成。
 
-理智、奖励和基建日志判定复用[检查组件](references/daily-checks.md)，不要求 Agent 临时编写检查脚本。基建先调用 `infrast_check.py inspect --report <本轮报告>` 提取动作证据，仍未知的业务后置条件再按需复核；不能把 runner 零退出码或脚本发现点击当成全部完成。
+理智、奖励和基建日志判定复用[检查组件](references/daily-checks.md)，不要求 Agent 临时编写检查脚本。基建先调用 `infrast_check.py inspect --report <本轮报告>` 提取动作证据，仍未知的业务后置条件再按需复核，不能把 runner 零退出码或脚本发现点击当成全部完成。[每日关键奖励](references/safety-and-results.md#每日关键奖励收尾检查)仍有未确认项时，尽量在切号或关窗前自行看图核对。
 
 ## 保持判断空间
 
